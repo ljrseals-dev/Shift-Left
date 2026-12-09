@@ -51,3 +51,19 @@ def test_slice_cache_roundtrip(tmp_path: Path):
     data[key]["verified_findings"][0]["severity"] = "Critical"
     (tmp_path / "cache.json").write_text(json.dumps(data), encoding="utf-8")
     assert SliceCache(tmp_path / "cache.json", secret).get(key, sl) is None
+
+def test_cache_rejects_authenticated_but_invalid_findings(tmp_path: Path):
+    from stackalign.slicer import CodeSlice
+
+    secret = tmp_path / "private" / "cache.key"
+    sl = CodeSlice("app.py::f:4", "app.py", 4, 8, "abc123", "source", "py")
+    cache = SliceCache(tmp_path / "cache.json", secret)
+    key = cache.make_key("abc123", "prompt-bundle-sha256", SCHEMAS["THREAT_HUNTER"])
+    invalid = [{
+        "id": "CAND-001", "uid": "wrong.py:2:CWE-89", "file": "wrong.py",
+        "line_start": 2, "line_end": 99, "cwe_category": "CWE-89",
+        "severity": "Severe", "confidence": "Medium", "systems_impact": "invalid",
+    }]
+    cache.put(key, invalid, sl)
+    cache.save()
+    assert SliceCache(tmp_path / "cache.json", secret).get(key, sl) is None
