@@ -213,6 +213,18 @@ class ShiftLeftRouter:
         self.pending_signoff_path = Path(pending_signoff_path) if pending_signoff_path else None
         self.approved_patch_hashes = dict(approved_patch_hashes or {})
         self.pending_signoff: Dict[str, Dict[str, Any]] = {}
+        if self.pending_signoff_path is not None:
+            try:
+                stored = json.loads(self.pending_signoff_path.read_text(encoding="utf-8"))
+                if isinstance(stored, dict) and stored.get("version") == 1 and isinstance(stored.get("pending"), dict):
+                    self.pending_signoff = {
+                        key: value for key, value in stored["pending"].items()
+                        if isinstance(key, str) and isinstance(value, dict)
+                        and isinstance(value.get("patch_sha256"), str)
+                        and isinstance(value.get("slice_sha256"), str)
+                    }
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                self.pending_signoff = {}
 
     def _save_pending_signoff(self) -> None:
         """Atomically persist verified, unpromoted patches for human review."""
