@@ -64,11 +64,19 @@ def test_high_finding_is_verified_and_held_until_exact_approval(tmp_path):
 
 
 def test_high_finding_promotes_only_with_matching_patch_digest(tmp_path):
+    held_router, held_gate, sl, finding = _inputs(tmp_path)
+    held_result = type("Result", (), {"open_risks": [], "signoff_required": [], "promoted": []})()
+    held_router._heal("run-1", sl, finding, held_result)
+    assert held_gate.promoted == 0
+
     digest = hashlib.sha256(PATCH.encode()).hexdigest()
     router, gate, sl, finding = _inputs(tmp_path, {"CAND-001": digest})
+    assert "CAND-001" in router.pending_signoff
     result = type("Result", (), {"open_risks": [], "signoff_required": [], "promoted": []})()
-    router._heal("run-1", sl, finding, result)
+    router._heal("run-2", sl, finding, result)
 
     assert gate.verified == 1
     assert gate.promoted == 1
     assert result.promoted == [finding["uid"]]
+    pending = json.loads((tmp_path / ".stackalign" / "pending_signoff.json").read_text())
+    assert pending["pending"] == {}
