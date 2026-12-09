@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import datetime as dt
 import json
 import shlex
@@ -183,10 +184,15 @@ def cmd_scan(a: argparse.Namespace) -> int:
             )
 
         cache = SliceCache(out_dir / "cache.json")
-        cache_version = (
-            f"{PROMPT_VERSION}:{a.backend}:{a.model if worker else 'rules'}:"
-            f"{a.grammar_mode}:{profile.name}"
-        )
+        prompt_bundle = {state.name: prompt for state, prompt in role_prompts.items()}
+        cache_version = hashlib.sha256(json.dumps({
+            "prompts": prompt_bundle,
+            "backend": a.backend,
+            "model": a.model if worker else "rules",
+            "grammar_mode": a.grammar_mode,
+            "profile": profile.name,
+            "prompt_version": PROMPT_VERSION,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         approvals = {}
         for item in a.approve_patch:
             if "=" not in item:
