@@ -385,7 +385,7 @@ class ShiftLeftRouter:
         healed = set(result.promoted)
         unhealed_blocking = [f for f in blocking if f["uid"] not in healed]
         for uid in result.signoff_required:
-            result.open_risks.append(f"SIGN-OFF REQUIRED: {uid} patched on {self.branch}")
+            result.open_risks.append(f"SIGN-OFF REQUIRED: {uid} verified patch held pending approval")
         health = "Critical" if unhealed_blocking else ("Degraded" if result.open_risks or result.findings else "Healthy")
         digest = {"run_id": run_id, "resolved_count": len(healed), "open_risks": result.open_risks[:50],
                   "baseline_health": health}
