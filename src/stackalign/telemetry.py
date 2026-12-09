@@ -1,20 +1,18 @@
-"""
-Local Slice Cache & SARIF 2.1.0 Exporter.
+"""Local slice cache and SARIF 2.1.0 exporter.
 
-* Slice Hash Cache (.stackalign/cache.json): Stores verified findings keyed by
-  (slice_sha256 + prompt_version + schema_hash). Unchanged functions skip
-  LLM inference completely.
-* SARIF 2.1.0 Artifact (.stackalign/daily_report.sarif): Standardizes findings
-  for local editors (VS Code SARIF Viewer) and local Git hooks.
+The cache is an optimization, never an authority: malformed or incompatible
+cache files degrade to misses. Writes use replace-on-success so interruption
+cannot leave a partially written JSON document.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-
 
 CACHE_VERSION = "1.0.0"
 
@@ -25,17 +23,26 @@ def _schema_hash(schema: Dict[str, Any]) -> str:
 
 
 class SliceCache:
-    """Simple JSON-backed cache keyed by slice content hash + prompt/schema versions."""
+    """JSON-backed cache keyed by slice content, prompt version, and schema."""
 
     def __init__(self, cache_path: Path):
-        self.cache_path = cache_path
+        self.cache_path = Path(cache_path)
         self._data: Dict[str, Any] = {}
-        if cache_path.exists():
+        if self.cache_path.exists():
             try:
-                data = json.loads(cache_path.read_text(encoding="utf-8"))
-                # A tampered/garbled cache must degrade to "miss", never to trusted findings.
-                self._data = data if isinstance(data, dict) else {}
+                data = json.loads(self.cache_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    self._data = {
+                        key: entry
+                        for key, entry in data.items()
+                        if isinstance(key, str)
+                        and isinstance(entry, dict)
+                        and entry.get("version") == CACHE_VERSION
+                        and isinstance(entry.get("verified_findings"), list)
+                        and all(isinstance(item, dict) for item in entry["verified_findings"])
+                    }
             except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+                # A bad cache is a cold cache, not a scan failure.
                 self._data = {}
 
     def make_key(
@@ -50,8 +57,12 @@ class SliceCache:
         entry = self._data.get(key)
         if not isinstance(entry, dict):
             return None
-        found = entry.get("verified_findings")
-        return found if isinstance(found, list) and all(isinstance(f, dict) for f in found) else None
+        findings = entry.get("verified_findings")
+        if not isinstance(findings, list) or not all(
+            isinstance(finding, dict) for finding in findings
+        ):
+            return None
+        return findings
 
     def put(self, key: str, verified_findings: List[Dict[str, Any]]) -> None:
         self._data[key] = {
@@ -61,10 +72,23 @@ class SliceCache:
 
     def save(self) -> None:
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self.cache_path.write_text(
-            json.dumps(self._data, indent=2, sort_keys=True),
-            encoding="utf-8",
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{self.cache_path.name}.", suffix=".tmp",
+            dir=str(self.cache_path.parent),
         )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(self._data, stream, indent=2, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_name, self.cache_path)
+        except Exception:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+            raise
 
 
 def export_sarif(
@@ -73,35 +97,42 @@ def export_sarif(
     tool_name: str = "Shift-Left-Proactive-Security",
     tool_version: str = "2.0.0",
 ) -> None:
-    """Write a SARIF 2.1.0 document from a list of verified findings."""
+    """Write a SARIF 2.1.0 document from verified findings."""
     level_map = {
         "Critical": "error",
         "High": "error",
         "Medium": "warning",
         "Low": "note",
     }
-
     results = []
-    for f in findings:
-        severity = f.get("severity", "Medium")
-        level = level_map.get(severity, "warning")
-        message_text = f.get("systems_impact") or f.get("evidence") or "Finding"
+    for finding in findings:
+        severity = finding.get("severity", "Medium")
         results.append(
             {
-                "ruleId": f.get("cwe_category", "CWE-000"),
-                "level": level,
-                "message": {"text": str(message_text)},
-                "partialFingerprints": {"stackalign/uid/v1": str(f.get("uid", ""))},
-                "properties": {"confidence": f.get("confidence", "Unknown")},
+                "ruleId": finding.get("cwe_category", "CWE-000"),
+                "level": level_map.get(severity, "warning"),
+                "message": {
+                    "text": str(
+                        finding.get("systems_impact")
+                        or finding.get("evidence")
+                        or "Finding"
+                    )
+                },
+                "partialFingerprints": {
+                    "stackalign/uid/v1": str(finding.get("uid", ""))
+                },
+                "properties": {
+                    "confidence": finding.get("confidence", "Unknown")
+                },
                 "locations": [
                     {
                         "physicalLocation": {
                             "artifactLocation": {
-                                "uri": f.get("file", "unknown")
+                                "uri": finding.get("file", "unknown")
                             },
                             "region": {
-                                "startLine": int(f.get("line_start", 1)),
-                                "endLine": int(f.get("line_end", 1)),
+                                "startLine": int(finding.get("line_start", 1)),
+                                "endLine": int(finding.get("line_end", 1)),
                             },
                         }
                     }
@@ -124,9 +155,8 @@ def export_sarif(
             }
         ],
     }
-
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
-        json.dumps(sarif_doc, indent=2),
+        json.dumps(sarif_doc, indent=2) + "\n",
         encoding="utf-8",
     )

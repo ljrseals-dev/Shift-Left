@@ -1,0 +1,7 @@
+Inspect the 24h file deltas and entry-point slices in {{SLICE_PAYLOAD}}. Identify reachable security flaws, unsafe data flows, and configuration drift. Output a compact JSON list of candidate findings with {id, file, lines, cwe_category, severity, evidence}. Omit remediation.
+
+Follow the THREAT_HUNTER schema exactly. Every candidate must have:
+- id matching ^CAND-[0-9]{3}$
+- cwe_category matching ^CWE-[0-9]+$
+- severity one of Critical | High | Medium | Low
+- evidence limited to 600 characters

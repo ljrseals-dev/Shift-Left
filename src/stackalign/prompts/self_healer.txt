@@ -1,0 +1,3 @@
+For each confirmed issue in {{VERIFIED_FINDINGS_JSON}}, generate a minimal, backward-compatible code or config patch that eliminates the vulnerability without altering public signatures. Include a targeted regression assertion. Output JSON {patches[{finding_id, action, unified_diff, verification_check}]}.
+
+Follow the SELF_HEALER schema exactly. action must be one of Update | Rewrite | Reconfigure. Prefer the smallest possible unified_diff that preserves existing contracts.
