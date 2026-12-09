@@ -1,4 +1,4 @@
-# Shift-Left Proactive Security (v2.0)
+# Shift-Left Pro-active Security (v2.0)
 
 A **local-first, router-owned, schema-bound security harness**. The LLM is a *stateless compute kernel* inside a
 deterministic state machine: it never picks the next step, never calls tools, never talks to another agent, and
