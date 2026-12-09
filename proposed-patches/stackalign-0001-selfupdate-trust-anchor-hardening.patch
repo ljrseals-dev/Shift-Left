@@ -1,0 +1,46 @@
+diff --git a/lib/selfupdate.sh b/lib/selfupdate.sh
+index f869159..6b00bf2 100644
+--- a/lib/selfupdate.sh
++++ b/lib/selfupdate.sh
+@@ -21,6 +21,30 @@ SA_RELEASE_BASE_DEFAULT="https://github.com/ljrseals-dev/StackAlign/releases/dow
+ : "${SA_TRUST_KEYRING:=/etc/stackalign/release-keyring.gpg}"
+ : "${SA_INSTALL_DIR:=/opt/stackalign}"
+ 
++# Trust anchors and the install target may be overridden for tests, but when running
++# as root an override must not be attacker-influenced: absolute, real (non-symlink),
++# root-owned and not group/world-writable. (Defence against env/sudo-env_keep redirection.)
++_sa_su_trusted_path() {
++  local p="${1:-}" kind="${2:-file}" owner mode
++  [[ "$p" == /* && "$p" != *..* ]] || return 1
++  [ ! -L "$p" ] || return 1
++  if [ "$kind" = file ]; then [ -f "$p" ] || return 1; else [ -d "$p" ] || return 1; fi
++  [ "$(id -u)" -eq 0 ] || return 0            # unprivileged runs: nothing to escalate
++  read -r owner mode < <(stat -c '%u %a' -- "$p") || return 1
++  [ "$owner" = 0 ] || return 1
++  (( (8#$mode & 8#022) == 0 )) || return 1
++}
++
++_sa_su_safe_install_dir() {
++  local d="${SA_INSTALL_DIR:-}"
++  [[ "$d" == /* && "$d" != *..* && "$d" != */ ]] || return 1
++  case "$d" in
++    /|/bin|/boot|/dev|/etc|/home|/lib|/lib64|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/usr/*|/etc/*|/var/lib|/var/lib/*) 
++      [[ "$d" == /usr/local/* || "$d" == /opt/* ]] || return 1 ;;
++  esac
++  [ "$(printf '%s' "$d" | tr -cd '/' | wc -c)" -ge 2 ]   # at least two path components
++}
++
+ _sa_su_valid_version() { [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+~-][A-Za-z0-9.]+)?$ ]]; }
+ 
+ # --- read-only: compare installed version to a version the operator names -------
+@@ -77,6 +101,10 @@ sa_selfupdate_apply() {
+     [ -f "$f" ] && [ ! -L "$f" ] || { echo "selfupdate: missing or non-regular file: $f" >&2; return 4; }
+   done
+ 
++  _sa_su_trusted_path "$SA_TRUST_FPR_FILE" file && _sa_su_trusted_path "$SA_TRUST_KEYRING" file \
++    || { echo "selfupdate: trust anchors must be root-owned, non-symlink and not group/world-writable" >&2; return 4; }
++  _sa_su_safe_install_dir || { echo "selfupdate: unsafe SA_INSTALL_DIR: ${SA_INSTALL_DIR:-}" >&2; return 64; }
++
+   # Never downgrade.
+   sa_selfupdate_check "$ver" >/dev/null || { local r=$?; [ "$r" -eq 0 ] || return "$r"; }
+   if [ "$ver" = "${SA_VERSION:-}" ]; then echo "selfupdate: already at $ver"; return 0; fi

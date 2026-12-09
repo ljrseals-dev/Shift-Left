@@ -1,0 +1,4 @@
+# Runtime has no hard external dependencies beyond the standard library.
+# Optional development extras:
+pytest>=7.0
+ruff>=0.1

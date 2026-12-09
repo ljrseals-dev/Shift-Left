@@ -1,0 +1,21 @@
+{
+  "name": "5-senses",
+  "description": "Local-first classical-AI engine (BM25 archive, Hopfield/MLP, n-gram) with optional LLM provider plugins.",
+  "exclude": [
+    "data/",
+    "docs/",
+    ".git/",
+    "tests/"
+  ],
+  "disabled_rules": [],
+  "verify_cmds": [
+    "python3 -m pytest -q"
+  ],
+  "protected_paths": [
+    ".github/",
+    "body_of_secrets/security/",
+    ".env.example",
+    "pyproject.toml"
+  ],
+  "context": "Python. Threats: unsafe deserialisation of snapshots/archives, path traversal on corpus import, untrusted documents reaching an LLM provider (prompt injection), secrets in config, provider egress. Offline by default must stay offline."
+}

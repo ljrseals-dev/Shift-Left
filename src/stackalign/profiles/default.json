@@ -1,0 +1,9 @@
+{
+  "name": "default",
+  "description": "Generic profile for any Bash/Python repository.",
+  "exclude": ["vendor/", "node_modules/", ".git/"],
+  "disabled_rules": [],
+  "verify_cmds": [],
+  "protected_paths": [".github/", ".gitea/"],
+  "context": "Generic defensive review."
+}

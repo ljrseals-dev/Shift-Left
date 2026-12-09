@@ -1,0 +1,3 @@
+Summarize the completed daily cycle from {{VERIFIED_FINDINGS_JSON}} and {{BUILD_VERIFICATION_RESULTS}} into an immutable state snapshot for tomorrow's delta comparison. Output JSON {run_id, resolved_count, open_risks[], baseline_health}.
+
+Follow the DAILY_DIGEST schema exactly. baseline_health must be one of Healthy | Degraded | Critical.

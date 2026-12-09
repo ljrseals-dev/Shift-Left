@@ -1,0 +1,30 @@
+{
+  "name": "stackalign",
+  "description": "Bash host-administration toolkit for EL-family Linux (privileged; gated mutations).",
+  "exclude": [
+    "vendor/",
+    "docs/",
+    "tests/fixtures/",
+    "extras/fcim/",
+    ".git/",
+    "tests/"
+  ],
+  "disabled_rules": [],
+  "verify_cmds": [
+    "make test"
+  ],
+  "protected_paths": [
+    ".github/",
+    ".gitea/",
+    "install.sh",
+    "lib/verify.sh",
+    "lib/secret.sh",
+    "lib/exec.sh",
+    "lib/tls.sh",
+    "lib/firewall.sh",
+    "lib/egress.sh",
+    "lib/selfupdate.sh",
+    "SECURITY.md"
+  ],
+  "context": "Privileged Bash. Threats: command/argument injection, PATH/env hijack under root, symlink/TOCTOU, secrets in argv/logs, unverified downloads. Preserve plan-before-apply gating and never widen what mutates the host."
+}
