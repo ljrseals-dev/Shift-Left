@@ -104,6 +104,7 @@ def _role_prompts() -> dict:
         HarnessState.THREAT_HUNTER: "threat_hunter.txt",
         HarnessState.SYSTEMS_ANALYST: "systems_analyst.txt",
         HarnessState.SELF_HEALER: "self_healer.txt",
+        HarnessState.DAILY_DIGEST: "daily_digest.txt",
     }
     try:
         system = (PROMPTS / "system.txt").read_text(encoding="utf-8")
