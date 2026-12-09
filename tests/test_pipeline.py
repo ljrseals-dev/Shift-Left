@@ -44,19 +44,22 @@ def run(tmp_path, diff, protected=()):
     repo = make_repo(tmp_path)
     cfg = ModelProcessConfig("fake", state_schemas=state_schemas())
     gate = PatchVerificationGate(repo, [["bash", "check.sh"]])
-    r = ShiftLeftRouter(Fake(cfg, diff), {}, gate, protected, True, "heal/daily-20260101")
+    r = ShiftLeftRouter(Fake(cfg, diff), {}, gate, protected, True, "heal/daily-20260101",
+                         pending_signoff_path=repo / ".stackalign" / "pending_signoff.json")
     sl = [s for f in DeterministicSlicer(repo).get_all_files() for s in DeterministicSlicer(repo).slice_file(f)]
     return repo, r.run("t", sl)
 
 
-def test_heal_promotes_to_branch_and_requires_signoff(tmp_path):
+def test_high_severity_patch_is_held_until_signoff(tmp_path):
     repo, res = run(tmp_path, GOOD)
-    assert res.exit_code == 1 and res.dropped >= 1               # hallucinated file dropped, High confirmed
-    assert res.promoted and res.signoff_required
-    assert "printf" in git(repo, "show", "heal/daily-20260101:a.sh")
-    assert "eval" in (repo / "a.sh").read_text()                  # working tree untouched
+    assert res.exit_code == 1 and res.dropped >= 1
+    assert not res.promoted and res.signoff_required
+    assert git(repo, "branch", "--list", "heal/*").strip() == ""
+    pending = json.loads((repo / ".stackalign" / "pending_signoff.json").read_text())
+    assert pending["pending"]["CAND-001"]["verification"] == "passed"
+    assert "eval" in (repo / "a.sh").read_text()
     assert git(repo, "status", "--porcelain").strip() == ""
-    assert res.digest["baseline_health"] == "Degraded" and res.digest["resolved_count"] == 1
+    assert res.digest["baseline_health"] == "Critical" and res.digest["resolved_count"] == 0
 
 
 def test_failing_patch_is_discarded(tmp_path):
