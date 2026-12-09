@@ -21,8 +21,12 @@ of prompt-injection-resistant agent patterns, and OWASP LLM01/05/06):
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
+import tempfile
+from pathlib import Path
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Dict, List, Optional, Sequence
@@ -195,6 +199,8 @@ class ShiftLeftRouter:
         branch: str = "heal/daily-00000000",
         disabled_rules: Sequence[str] = (),
         profile_context: str = "",
+        pending_signoff_path: Optional[Path] = None,
+        approved_patch_hashes: Optional[Dict[str, str]] = None,
     ):
         self.worker = worker
         self.role_prompts = role_prompts
@@ -204,6 +210,30 @@ class ShiftLeftRouter:
         self.branch = branch
         self.disabled_rules = list(disabled_rules)
         self.context = profile_context
+        self.pending_signoff_path = Path(pending_signoff_path) if pending_signoff_path else None
+        self.approved_patch_hashes = dict(approved_patch_hashes or {})
+        self.pending_signoff: Dict[str, Dict[str, Any]] = {}
+
+    def _save_pending_signoff(self) -> None:
+        """Atomically persist verified, unpromoted patches for human review."""
+        if self.pending_signoff_path is None:
+            return
+        path = self.pending_signoff_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"version": 1, "pending": self.pending_signoff}, stream, indent=2, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_name, path)
+        except Exception:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+            raise
 
     # ---- per-slice pipeline ---------------------------------------------
     def _hunt(self, run_id: str, sl: CodeSlice, hints: List[Dict[str, Any]], marks) -> List[Dict[str, Any]]:
@@ -273,13 +303,27 @@ class ShiftLeftRouter:
         if not ok:
             result.open_risks.append(f"{uid}: patch failed verification gate: {why[:200]}")
             return
+        patch_sha256 = hashlib.sha256(p["unified_diff"].encode("utf-8")).hexdigest()
+        if finding["severity"] in ("Critical", "High"):
+            approval = self.approved_patch_hashes.get(finding["id"])
+            if approval != patch_sha256:
+                self.pending_signoff[finding["id"]] = {
+                    "finding_id": finding["id"], "uid": uid, "severity": finding["severity"],
+                    "file": finding["file"], "slice_sha256": sl.sha256,
+                    "patch_sha256": patch_sha256, "unified_diff": p["unified_diff"],
+                    "verification": "passed",
+                }
+                result.signoff_required.append(uid)
+                self._save_pending_signoff()
+                return
         ok, why = self.gate.promote(p["unified_diff"], self.branch, f"stackalign: heal {uid} ({finding['cwe_category']})")
         if not ok:
             result.open_risks.append(f"{uid}: promotion failed: {why[:200]}")
             return
         result.promoted.append(uid)
-        if finding["severity"] in ("Critical", "High"):
-            result.signoff_required.append(uid)
+        if finding["id"] in self.pending_signoff:
+            self.pending_signoff.pop(finding["id"], None)
+            self._save_pending_signoff()
 
     # ---- driver ---------------------------------------------------------
     def run(self, run_id: str, slices: Sequence[CodeSlice], cache=None, cache_key=None) -> RunResult:
@@ -289,7 +333,7 @@ class ShiftLeftRouter:
                 self.worker.start()
             for sl in slices:
                 key = cache_key(sl) if (cache and cache_key) else None
-                cached = cache.get(key) if key else None
+                cached = cache.get(key, sl) if key else None
                 if cached is not None:
                     result.findings.extend(cached)
                     continue
@@ -313,7 +357,7 @@ class ShiftLeftRouter:
                         if f["cwe_category"] != "CWE-1427":
                             self._heal(run_id, sl, f, result)
                 if key:
-                    cache.put(key, verified)
+                    cache.put(key, verified, sl)
         except HarnessFault as exc:
             result.exit_code, result.fault = 2, str(exc)
             return result
