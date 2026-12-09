@@ -31,17 +31,23 @@ def test_export_sarif(tmp_path: Path):
 
 
 def test_slice_cache_roundtrip(tmp_path: Path):
-    cache = SliceCache(tmp_path / "cache.json")
-    key = cache.make_key(
-        slice_sha256="abc123",
-        prompt_version="1.0.0",
-        schema=SCHEMAS["THREAT_HUNTER"],
-    )
-    assert cache.get(key) is None
+    from stackalign.slicer import CodeSlice
 
-    findings = [{"id": "CAND-001", "severity": "Low"}]
-    cache.put(key, findings)
+    secret = tmp_path / "private" / "cache.key"
+    sl = CodeSlice("app.py::f:4", "app.py", 4, 8, "abc123", "source", "py")
+    cache = SliceCache(tmp_path / "cache.json", secret)
+    key = cache.make_key("abc123", "prompt-bundle-sha256", SCHEMAS["THREAT_HUNTER"])
+    assert cache.get(key, sl) is None
+    findings = [{
+        "id": "CAND-001", "uid": "app.py:4:CWE-89", "file": "app.py",
+        "line_start": 4, "line_end": 5, "cwe_category": "CWE-89",
+        "severity": "Low", "confidence": "Medium", "systems_impact": "SQL injection",
+    }]
+    cache.put(key, findings, sl)
     cache.save()
-
-    cache2 = SliceCache(tmp_path / "cache.json")
-    assert cache2.get(key) == findings
+    cache2 = SliceCache(tmp_path / "cache.json", secret)
+    assert cache2.get(key, sl) == findings
+    data = json.loads((tmp_path / "cache.json").read_text(encoding="utf-8"))
+    data[key]["verified_findings"][0]["severity"] = "Critical"
+    (tmp_path / "cache.json").write_text(json.dumps(data), encoding="utf-8")
+    assert SliceCache(tmp_path / "cache.json", secret).get(key, sl) is None
