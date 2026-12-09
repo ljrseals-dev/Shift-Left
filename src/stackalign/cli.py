@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import datetime as dt
 import json
 import shlex
@@ -86,6 +87,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="repeatable; overrides profile verification commands",
     )
     scan.add_argument("--output-dir", type=Path, default=None)
+    scan.add_argument("--approve-patch", action="append", default=[], metavar="FINDING_ID=PATCH_SHA256", help="explicitly approve one exact verified patch digest; repeat as needed")
     scan.add_argument(
         "--dry-run",
         action="store_true",
@@ -182,10 +184,23 @@ def cmd_scan(a: argparse.Namespace) -> int:
             )
 
         cache = SliceCache(out_dir / "cache.json")
-        cache_version = (
-            f"{PROMPT_VERSION}:{a.backend}:{a.model if worker else 'rules'}:"
-            f"{a.grammar_mode}:{profile.name}"
-        )
+        prompt_bundle = {state.name: prompt for state, prompt in role_prompts.items()}
+        cache_version = hashlib.sha256(json.dumps({
+            "prompts": prompt_bundle,
+            "backend": a.backend,
+            "model": a.model if worker else "rules",
+            "grammar_mode": a.grammar_mode,
+            "profile": profile.name,
+            "prompt_version": PROMPT_VERSION,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        approvals = {}
+        for item in a.approve_patch:
+            if "=" not in item:
+                raise ValueError("--approve-patch must be FINDING_ID=PATCH_SHA256")
+            finding_id, patch_hash = item.split("=", 1)
+            if not finding_id or len(patch_hash) != 64 or any(ch not in "0123456789abcdef" for ch in patch_hash.lower()):
+                raise ValueError("approval requires a finding ID and 64-character SHA-256 digest")
+            approvals[finding_id] = patch_hash.lower()
         router = ShiftLeftRouter(
             worker,
             role_prompts,
@@ -195,6 +210,8 @@ def cmd_scan(a: argparse.Namespace) -> int:
             f"heal/daily-{now.strftime('%Y%m%d')}",
             profile.disabled_rules,
             profile.context,
+            out_dir / "pending_signoff.json",
+            approvals,
         )
         result = router.run(
             run_id,
