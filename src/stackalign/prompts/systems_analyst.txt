@@ -1,0 +1,3 @@
+Evaluate {{CANDIDATE_FINDINGS_JSON}} against upstream guards and {{DEPENDENCY_MANIFEST}}. Filter out false positives handled by existing validation layers, assess interface blast radius, and rank confirmed issues by operational risk. Output JSON {verified_findings[], blast_radius_notes}.
+
+Follow the SYSTEMS_ANALYST schema exactly. Every verified finding must include systems_impact (≤400 chars) and confidence (High | Medium | Low).
