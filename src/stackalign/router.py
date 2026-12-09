@@ -348,6 +348,10 @@ class ShiftLeftRouter:
                 cached = cache.get(key, sl) if key else None
                 if cached is not None:
                     result.findings.extend(cached)
+                    if self.heal:
+                        for finding in cached:
+                            if finding["cwe_category"] != "CWE-1427":
+                                self._heal(run_id, sl, finding, result)
                     continue
                 marks = injection_markers(sl.source)
                 hints = scan_slice(sl, self.disabled_rules)
