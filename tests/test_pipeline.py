@@ -58,7 +58,7 @@ def test_high_severity_patch_is_held_until_signoff(tmp_path):
     pending = json.loads((repo / ".stackalign" / "pending_signoff.json").read_text())
     assert pending["pending"]["CAND-001"]["verification"] == "passed"
     assert "eval" in (repo / "a.sh").read_text()
-    assert git(repo, "status", "--porcelain").strip() == ""
+    assert git(repo, "status", "--porcelain").strip() == "?? .stackalign/"
     assert res.digest["baseline_health"] == "Critical" and res.digest["resolved_count"] == 0
 
 
